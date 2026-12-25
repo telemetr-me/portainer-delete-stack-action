@@ -1,4 +1,5 @@
-import axios, {AxiosInstance, AxiosRequestConfig} from 'axios'
+import axios from 'axios'
+import type {AxiosInstance, InternalAxiosRequestConfig} from 'axios'
 import {CustomError} from 'ts-custom-error'
 
 interface LoginResponse {
@@ -67,11 +68,25 @@ export class PortainerClient {
     }
 
     this.client = axios.create({
-      baseURL: url.toString()
+      baseURL: url.toString(),
+      // Адрес Portainer могут задать через http://, а сервер переведёт на https.
+      // axios с 1.22 при смене протокола снимает токен, и выкат получал бы 401.
+      // Возвращаем его, только когда имя сервера то же и новый адрес — https.
+      beforeRedirect: (options, _response, request) => {
+        const from = new URL(request.url)
+        if (
+          this.token &&
+          from.protocol === 'http:' &&
+          options.protocol === 'https:' &&
+          options.hostname === from.hostname
+        ) {
+          options.headers['Authorization'] = `Bearer ${this.token}`
+        }
+      }
     })
 
     this.client.interceptors.request.use(
-      (config: AxiosRequestConfig): AxiosRequestConfig => {
+      (config: InternalAxiosRequestConfig): InternalAxiosRequestConfig => {
         if (this.token) {
           config.headers['Authorization'] = `Bearer ${this.token}`
         }
@@ -84,12 +99,31 @@ export class PortainerClient {
       response => response,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       async (error: any) => {
-        return Promise.reject(
-          new PortainerError(
-            error.response.status,
-            error.response.data.message,
-            error.response.data.details
+        // Ответа нет вовсе (обрыв, таймаут, закрытый порт): статус 0.
+        if (!error.response) {
+          return Promise.reject(
+            new PortainerError(
+              0,
+              `нет ответа от Portainer: ${error.message}`,
+              ''
+            )
           )
+        }
+
+        // Тело ответа не всегда JSON с полем message (например, страница
+        // ошибки прокси), поэтому читаем его осторожно.
+        const data = error.response.data
+        const message =
+          data && typeof data === 'object' && data.message
+            ? String(data.message)
+            : `HTTP ${error.response.status}`
+        const details =
+          data && typeof data === 'object' && data.details
+            ? String(data.details)
+            : ''
+
+        return Promise.reject(
+          new PortainerError(error.response.status, message, details)
         )
       }
     )

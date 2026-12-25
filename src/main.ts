@@ -2,6 +2,15 @@ import * as core from '@actions/core'
 import * as config from './config'
 import {PortainerClient} from './portainer'
 
+// Запрос, который так и не завершился (например, прокси молча закрыл соединение),
+// не держит процесс: Node вышел бы с кодом 0, и шаг выглядел бы успешным.
+let finished = false
+process.on('exit', () => {
+  if (!finished) {
+    core.setFailed('действие оборвалось: Portainer так и не ответил')
+  }
+})
+
 async function run(): Promise<void> {
   try {
     const cfg = config.parse()
@@ -32,6 +41,7 @@ async function run(): Promise<void> {
   } catch (error) {
     core.setFailed(error.message)
   }
+  finished = true
 }
 
 run()
