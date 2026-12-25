@@ -15,7 +15,7 @@ on:
 jobs:
   deploy:
     name: Delete Stack
-    runs-on: ubuntu-20.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v2
       - uses: telemetr-me/portainer-delete-stack-action@main
